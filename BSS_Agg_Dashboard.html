@@ -126,6 +126,21 @@ h1,h2,h3{margin:0;}
 .daterange-box{display:flex; align-items:center; gap:6px;}
 .date-input{background:var(--card2); border:1px solid var(--border); color:var(--text); font-weight:600; font-size:13px; padding:8px 10px; border-radius:9px;}
 #dateRangeMsg{width:100%; font-size:12.5px; color:var(--text3); padding:0 20px; margin-top:-8px;}
+/* SKU-EXPLORER-START */
+.xp-bar{display:flex;flex-wrap:wrap;gap:12px;align-items:flex-end;margin:6px 0 14px;}
+.xp-bar label{display:flex;flex-direction:column;font-size:11px;color:var(--text3);gap:4px;font-weight:600;text-transform:uppercase;letter-spacing:.04em;}
+.xp-select{background:var(--card2);color:var(--text);border:1px solid var(--border);border-radius:8px;padding:8px 10px;font-size:13px;min-width:200px;max-width:340px;font-family:inherit;}
+.xp-select:focus{outline:none;border-color:var(--accent2);}
+.xp-note{font-size:12px;color:var(--text3);margin:0 0 12px;}
+.xp-row{display:grid;grid-template-columns:minmax(130px,260px) 1fr 150px;gap:10px;align-items:center;padding:5px 0;font-size:12.5px;border-bottom:1px solid var(--border);}
+.xp-row .xp-nm{color:var(--text);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+.xp-track{background:var(--card2);border-radius:5px;height:14px;overflow:hidden;}
+.xp-fill{height:100%;background:linear-gradient(90deg,var(--accent),var(--accent2));border-radius:5px;}
+.xp-val{text-align:right;color:var(--text2);white-space:nowrap;}
+.xp-scroll{max-height:620px;overflow:auto;}
+.xp-scroll thead th{position:sticky;top:0;background:var(--card);z-index:1;}
+/* SKU-EXPLORER-END */
+
 </style>
 </head>
 <body>
@@ -250,7 +265,29 @@ h1,h2,h3{margin:0;}
     </div>
   </div>
 
-  <!-- SECTION 12 -->
+  <!-- SKU-EXPLORER-START -->
+  <div class="section" id="secXP">
+    <div class="section-head"><span class="section-num">+</span><span class="section-title">SKU Explorer — All SKUs &amp; Category Comparison</span><span class="section-fmt">Filter</span></div>
+    <div class="section-sub">Every SKU sold in the selected period with full metrics. Pick a Category to compare the SKUs inside it, pick a SKU (or ALL SKU's), and optionally filter by channel. Follows the mode / date range selected at the top.</div>
+    <div class="xp-bar">
+      <label>Category<select class="xp-select" id="xpCat"></select></label>
+      <label>SKU / Product Name<select class="xp-select" id="xpSku"></select></label>
+      <label id="xpChWrap">Channel<select class="xp-select" id="xpCh"></select></label>
+      <label>Sort by<select class="xp-select" id="xpSort">
+        <option value="rev">Revenue (high to low)</option><option value="growth">Revenue growth %</option><option value="qty">Quantity</option><option value="orders">Orders</option><option value="asp">Avg selling price</option><option value="name">SKU name (A–Z)</option></select></label>
+      <button class="iconbtn" id="xpCsv">⇩ CSV</button>
+    </div>
+    <div class="xp-note" id="xpPeriod"></div>
+    <div class="kpigrid" id="xpCards" style="margin-bottom:16px;"></div>
+    <div class="grid2" style="margin-bottom:16px;">
+      <div class="card"><h3 style="font-size:14.5px; margin-bottom:10px;" id="xpDistTitle"></h3><div id="xpDist"></div></div>
+      <div class="card"><h3 style="font-size:14.5px; margin-bottom:10px;">Category comparison</h3><div class="tablewrap xp-scroll" style="max-height:340px;"><table class="wide" id="xpCatTable"></table></div></div>
+    </div>
+    <div class="card"><div class="tablewrap xp-scroll"><table class="xwide" id="xpTable"></table></div><div class="scroll-hint">Scroll to see all SKUs and columns →</div></div>
+  </div>
+<!-- SKU-EXPLORER-END -->
+
+<!-- SECTION 12 -->
   <div class="section" id="sec12">
     <div class="section-head"><span class="section-num">12</span><span class="section-title">Pareto Analysis</span><span class="section-fmt">Table</span></div>
     <div class="section-sub">Top 20% of Stores, Categories and SKUs driving 80% of revenue — cumulative contribution tables, no chart.</div>
@@ -1004,6 +1041,122 @@ async function applyCustomRange(){
 }
 document.getElementById('applyDateRange').onclick = applyCustomRange;
 
+
+/* SKU-EXPLORER-START */
+(function(){
+  const XP = {cat:'__ALL__', sku:'__ALL__', ch:'__ALL__', sort:'rev', cache:null, last:[]};
+  const MON = {Jan:1,Feb:2,Mar:3,Apr:4,May:5,Jun:6,Jul:7,Aug:8,Sep:9,Oct:10,Nov:11,Dec:12};
+  const esc = s => String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+  function parseRange(t){
+    const p = String(t).split(' - '); if (p.length<2) return null;
+    const f = x=>{ const m=x.trim().split(' '); return m[2]+'-'+String(MON[m[1]]).padStart(2,'0')+'-'+String(m[0]).padStart(2,'0'); };
+    return [f(p[0]), f(p[1])];
+  }
+  const A = {slice:(s,e)=>cSliceRows(cDayIdx(s),cDayIdx(e)), sku:r=>SKUS[r[4]].name, cat:r=>SKUS[r[4]].cat, qty:r=>r[5], rev:r=>r[6], ord:r=>r[1], ch:r=>CHANNELS[r[3]], channels:()=>CHANNELS.slice(), chLabel:'Platform'};
+  function slice(range){ return A.slice(range[0], range[1]); }
+  function compute(){
+    const d = getData(); if (!d || !d.header) return null;
+    const cr = parseRange(d.header.current_period), pr = parseRange(d.header.comparison_period);
+    if (!cr || !pr) return null;
+    const key = [cr.join(),pr.join(),XP.ch].join('|');
+    if (XP.cache && XP.cache.key===key) return XP.cache;
+    const M = new Map();
+    const add = (rows, w)=>{
+      rows.forEach(r=>{
+        if (XP.ch!=='__ALL__' && A.ch(r)!==XP.ch) return;
+        const k = A.sku(r); let e = M.get(k);
+        if (!e){ e = {name:k, cat:A.cat(r), rev:0, qty:0, orders:new Set(), prev:0, pqty:0, porders:new Set()}; M.set(k,e); }
+        if (w==='c'){ e.rev += A.rev(r); e.qty += A.qty(r); e.orders.add(A.ord(r)); }
+        else { e.prev += A.rev(r); e.pqty += A.qty(r); e.porders.add(A.ord(r)); }
+      });
+    };
+    add(slice(cr),'c'); add(slice(pr),'p');
+    const arr = Array.from(M.values()).map(e=>({name:e.name, cat:e.cat, rev:e.rev, qty:Math.round(e.qty), orders:e.orders.size, prev:e.prev, pqty:Math.round(e.pqty), porders:e.porders.size}));
+    const tot = arr.reduce((a,s)=>a+s.rev,0), ptot = arr.reduce((a,s)=>a+s.prev,0);
+    arr.forEach(s=>{ s.growth = s.prev>0 ? (s.rev/s.prev-1)*100 : null; s.qgrowth = s.pqty>0 ? (s.qty/s.pqty-1)*100 : null;
+      s.asp = s.qty? s.rev/s.qty : 0; s.share = tot? s.rev/tot*100 : 0; });
+    // Hero/Core/Emerging/Dead (same rule as SKU Analysis): cumulative revenue share
+    const byRev = arr.filter(s=>s.rev>0).sort((a,b)=>b.rev-a.rev); let cum=0;
+    byRev.forEach(s=>{ cum += tot? s.rev/tot*100:0; s.cls = cum<=50+1e-9?'Hero':(cum<=80+1e-9?'Core':((s.growth===null||s.growth>0)?'Emerging':'Dead')); });
+    arr.forEach(s=>{ if(!s.cls) s.cls = 'Dead'; });
+    XP.cache = {key, arr, tot, ptot, cr, pr}; return XP.cache;
+  }
+  function fillSelect(id, opts, cur){
+    const el = document.getElementById(id); el.innerHTML = opts.map(o=>`<option value="${esc(o[0])}"${o[0]===cur?' selected':''}>${esc(o[1])}</option>`).join('');
+  }
+  function cardsHtml(items){ return items.map(i=>`<div class="kpi"><div class="kpi-label">${i[0]}</div><div class="kpi-value" style="font-size:20px;">${i[1]}</div></div>`).join(''); }
+  function render(){
+    if (!document.getElementById('xpTable')) return;
+    const C = compute(); if (!C){ return; }
+    // channel dropdown
+    if (!A.channels){ document.getElementById('xpChWrap').style.display='none'; }
+    else fillSelect('xpCh', [['__ALL__','All '+A.chLabel+'s']].concat(A.channels().map(c=>[c,c])), XP.ch);
+    // category dropdown (by revenue)
+    const catRev = new Map(); C.arr.forEach(s=>catRev.set(s.cat,(catRev.get(s.cat)||0)+s.rev));
+    const cats = Array.from(catRev.keys()).sort((a,b)=>catRev.get(b)-catRev.get(a));
+    if (XP.cat!=='__ALL__' && !catRev.has(XP.cat)) XP.cat='__ALL__';
+    fillSelect('xpCat', [['__ALL__','All Categories ('+cats.length+')']].concat(cats.map(c=>[c,c])), XP.cat);
+    const inCat = C.arr.filter(s=>XP.cat==='__ALL__' || s.cat===XP.cat);
+    const names = inCat.slice().sort((a,b)=>b.rev-a.rev).map(s=>s.name);
+    if (XP.sku!=='__ALL__' && names.indexOf(XP.sku)<0) XP.sku='__ALL__';
+    fillSelect('xpSku', [['__ALL__',"ALL SKU's ("+names.length+')']].concat(names.map(n=>[n,n])), XP.sku);
+    document.getElementById('xpSort').value = XP.sort;
+    document.getElementById('xpPeriod').textContent = 'Current: '+D_hdr('current_period')+'   |   Compared with: '+D_hdr('comparison_period');
+    let shown = inCat.filter(s=>XP.sku==='__ALL__' || s.name===XP.sku);
+    const sorters = {rev:(a,b)=>b.rev-a.rev, growth:(a,b)=>(b.growth===null?-1e9:b.growth)-(a.growth===null?-1e9:a.growth), qty:(a,b)=>b.qty-a.qty, orders:(a,b)=>b.orders-a.orders, asp:(a,b)=>b.asp-a.asp, name:(a,b)=>a.name.localeCompare(b.name)};
+    shown.sort(sorters[XP.sort]||sorters.rev); XP.last = shown;
+    const sRev = shown.reduce((a,s)=>a+s.rev,0), sPrev = shown.reduce((a,s)=>a+s.prev,0), sQty = shown.reduce((a,s)=>a+s.qty,0);
+    const catTot = inCat.reduce((a,s)=>a+s.rev,0);
+    document.getElementById('xpCards').innerHTML = cardsHtml([
+      ['SKUs shown', shown.length+' of '+C.arr.length],
+      ['Revenue', fmtRevShort(sRev)],
+      ['Prev period', fmtRevShort(sPrev)],
+      ['Growth', fmtPct(sPrev>0?(sRev/sPrev-1)*100:null)],
+      ['Quantity', fmtNum(sQty)],
+      ['Share of total', (C.tot? sRev/C.tot*100:0).toFixed(1)+'%']
+    ]);
+    // distribution bars (SKUs in selected category, or categories when ALL)
+    let dist, title;
+    if (XP.cat==='__ALL__'){ title = 'Revenue share by Category'; dist = cats.map(c=>({n:c, v:catRev.get(c), s:C.tot? catRev.get(c)/C.tot*100:0})); }
+    else { title = 'SKU distribution within '+XP.cat+' (share of category revenue)'; dist = inCat.slice().sort((a,b)=>b.rev-a.rev).map(s=>({n:s.name, v:s.rev, s:catTot? s.rev/catTot*100:0})); }
+    document.getElementById('xpDistTitle').textContent = title;
+    const mx = Math.max.apply(null, dist.map(x=>x.s).concat([0.0001]));
+    document.getElementById('xpDist').innerHTML = '<div class="xp-scroll" style="max-height:340px;">'+dist.map(x=>`<div class="xp-row"><div class="xp-nm" title="${esc(x.n)}">${esc(x.n)}</div><div class="xp-track"><div class="xp-fill" style="width:${(x.s/mx*100).toFixed(1)}%"></div></div><div class="xp-val">${fmtRevShort(x.v)} · ${x.s.toFixed(1)}%</div></div>`).join('')+'</div>';
+    // category comparison table
+    const cm = new Map();
+    C.arr.forEach(s=>{ let e = cm.get(s.cat); if(!e){ e={cat:s.cat,n:0,rev:0,prev:0,qty:0}; cm.set(s.cat,e);} e.n++; e.rev+=s.rev; e.prev+=s.prev; e.qty+=s.qty; });
+    const crow = [['Category','SKUs','Revenue','Prev Revenue','Growth %','Qty','Share %']];
+    Array.from(cm.values()).sort((a,b)=>b.rev-a.rev).forEach(e=>crow.push([esc(e.cat), e.n, fmtRevShort(e.rev), fmtRevShort(e.prev), fmtPct(e.prev>0?(e.rev/e.prev-1)*100:null), fmtNum(e.qty), (C.tot?e.rev/C.tot*100:0).toFixed(1)+'%']));
+    document.getElementById('xpCatTable').innerHTML = tableHtml(crow,[0]);
+    // SKU table
+    const rows = [['#','SKU','Category','Class','Revenue','Prev Revenue','Growth %','Qty','Prev Qty','Qty Growth %','Orders','Prev Orders','Avg Price','% of Total','% of Category']];
+    shown.forEach((s,i)=>{ const cT = (cm.get(s.cat)||{rev:0}).rev;
+      rows.push([i+1, esc(s.name), esc(s.cat), `<span class="badge ${s.cls.toLowerCase()}">${s.cls}</span>`, fmtRevShort(s.rev), fmtRevShort(s.prev), fmtPct(s.growth), fmtNum(s.qty), fmtNum(s.pqty), fmtPct(s.qgrowth), fmtNum(s.orders), fmtNum(s.porders), '₹'+Math.round(s.asp).toLocaleString('en-IN'), s.share.toFixed(2)+'%', (cT? s.rev/cT*100:0).toFixed(1)+'%']);
+    });
+    document.getElementById('xpTable').innerHTML = tableHtml(rows,[1,2,3]);
+  }
+  function D_hdr(k){ const d = getData(); return (d && d.header && d.header[k]) || ''; }
+  function ready(){ return (typeof rawReady!=='undefined' ? rawReady : Promise.resolve()); }
+  async function renderXP(){ try{ await ready(); render(); }catch(e){ console.error('SKU explorer', e); } }
+  function bind(){
+    const g = id=>document.getElementById(id);
+    g('xpCat').onchange = e=>{ XP.cat = e.target.value; XP.sku='__ALL__'; render(); };
+    g('xpSku').onchange = e=>{ XP.sku = e.target.value; render(); };
+    g('xpCh').onchange = e=>{ XP.ch = e.target.value; XP.cache=null; render(); };
+    g('xpSort').onchange = e=>{ XP.sort = e.target.value; render(); };
+    g('xpCsv').onclick = ()=>{
+      const h = ['SKU','Category','Class','Revenue','Prev Revenue','Growth %','Qty','Prev Qty','Orders','Prev Orders','Avg Price','% of Total'];
+      const q = v=>'"'+String(v).replace(/"/g,'""')+'"';
+      const lines = [h.map(q).join(',')].concat(XP.last.map(s=>[s.name,s.cat,s.cls,s.rev.toFixed(2),s.prev.toFixed(2),s.growth===null?'':s.growth.toFixed(1),s.qty,s.pqty,s.orders,s.porders,s.asp.toFixed(2),s.share.toFixed(2)].map(q).join(',')));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([lines.join('\n')],{type:'text/csv'})); a.download = 'BSS_SKU_Explorer_'+(XP.cat==='__ALL__'?'All':XP.cat)+'.csv'; a.click();
+    };
+  }
+  bind();
+  const _ra = renderAll;
+  renderAll = function(){ _ra.apply(this, arguments); XP.cache=null; renderXP(); };
+  window.renderSkuExplorer = renderXP;
+})();
+/* SKU-EXPLORER-END */
 
 renderAll();
 </script>
